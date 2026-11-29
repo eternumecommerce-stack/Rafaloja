@@ -5,7 +5,11 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import { splitVariant } from "@/lib/product";
 import { after } from "next/server";
 import { sendOrderToUtmify } from "@/lib/utmify";
+import { sendPurchaseToMeta } from "@/lib/meta-capi";
 import { DEMO, demoCartRows } from "@/lib/demo";
+
+/** Itens do pedido com o handle do produto (content_ids do Pixel / API de Conversões) */
+export const ORDER_ITEMS = { items: { include: { product: { select: { handle: true } } } } } as const;
 
 export type CheckoutItemInput = { id: string; qty: number };
 
@@ -134,7 +138,10 @@ export async function markOrderPaid(pi: Stripe.PaymentIntent) {
     where: { id: orderId, stripePaymentIntentId: pi.id, status: "PENDING" },
     data: { status: "PAID", paidAt: new Date() },
   });
-  // UTMify: só na primeira confirmação (webhook e página de sucesso podem chegar os dois)
-  if (changed.count === 1) after(() => sendOrderToUtmify(orderId, "paid"));
-  return db.order.findUnique({ where: { id: orderId }, include: { items: true } });
+  // UTMify e Meta (API de Conversões): só na primeira confirmação (webhook e página de sucesso podem chegar os dois)
+  if (changed.count === 1) {
+    after(() => sendOrderToUtmify(orderId, "paid"));
+    after(() => sendPurchaseToMeta(orderId));
+  }
+  return db.order.findUnique({ where: { id: orderId }, include: ORDER_ITEMS });
 }

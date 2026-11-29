@@ -9,7 +9,8 @@ import OrderSummary from "@/components/checkout/OrderSummary";
 import PixelPurchase from "@/components/checkout/PixelPurchase";
 import { getSession } from "@/lib/auth";
 import { linkOrderToUser } from "@/lib/orders";
-import { markOrderPaid } from "@/lib/checkout";
+import { markOrderPaid, ORDER_ITEMS } from "@/lib/checkout";
+import { purchaseContentIds } from "@/lib/meta-capi";
 import { db } from "@/lib/db";
 import { stripe } from "@/lib/stripe";
 
@@ -76,7 +77,7 @@ async function Confirmation({ searchParams }: Pick<PageProps<"/checkout/success"
   const order =
     pi.status === "succeeded"
       ? await markOrderPaid(pi)
-      : await db.order.findUnique({ where: { id: pi.metadata.orderId }, include: { items: true } });
+      : await db.order.findUnique({ where: { id: pi.metadata.orderId }, include: ORDER_ITEMS });
   if (!order) return <Problem title="Order not found" text="We couldn't find this order." />;
 
   // Conta: logado com o mesmo email -> o pedido entra na conta (inclusive voltando do login/Google)
@@ -107,7 +108,7 @@ async function Confirmation({ searchParams }: Pick<PageProps<"/checkout/success"
         <PixelPurchase
           orderId={order.id}
           value={total}
-          contentIds={order.items.map((i) => i.productId ?? i.id)}
+          contentIds={purchaseContentIds(order.items)}
           numItems={order.items.reduce((n, i) => n + i.quantity, 0)}
         />
       )}

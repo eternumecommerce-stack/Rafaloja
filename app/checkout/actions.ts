@@ -6,6 +6,7 @@ import { priceCart, type CheckoutItemInput } from "@/lib/checkout";
 import { stripe } from "@/lib/stripe";
 import { clientIp, rateLimit, TOO_MANY } from "@/lib/rate-limit";
 import { after } from "next/server";
+import { cookies, headers } from "next/headers";
 import { sanitizeTracking } from "@/lib/tracking";
 import { sendOrderToUtmify } from "@/lib/utmify";
 import { subscribeToNewsletter } from "@/app/actions/newsletter";
@@ -51,6 +52,17 @@ export async function quoteCart(
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Cookies do Pixel (_fbp = navegador, _fbc = clique no anúncio) e user agent, para a API de Conversões */
+async function browserSignals() {
+  const [jar, h] = await Promise.all([cookies(), headers()]);
+  const clip = (v: string | undefined, max: number) => (v ? v.slice(0, max) : undefined);
+  return {
+    fbp: clip(jar.get("_fbp")?.value, 200),
+    fbc: clip(jar.get("_fbc")?.value, 500),
+    ua: clip(h.get("user-agent") ?? undefined, 500),
+  };
+}
 
 /**
  * Cria o pedido (PENDING) e o PaymentIntent no momento em que o cliente clica em "Pay now".
@@ -100,7 +112,8 @@ export async function createPaymentIntent(input: {
         email,
         customerName: shipping.name,
         shippingAddress: { ...shipping.address, phone: shipping.phone ?? null },
-        tracking: { ...sanitizeTracking(input.tracking), ip: await clientIp() },
+        // UTMs (UTMify) + dados do navegador para a API de Conversões da Meta casar a compra com o clique
+        tracking: { ...sanitizeTracking(input.tracking), ip: await clientIp(), ...(await browserSignals()) },
         subtotal: priced.subtotal,
         items: {
           create: priced.lines.map(({ productId, title, variant, image, unitPrice, quantity }) => ({

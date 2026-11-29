@@ -8,6 +8,7 @@ import { quoteCart, type QuotedLine } from "@/app/checkout/actions";
 import { getCheckoutProfile } from "@/app/actions/account";
 import type { CheckoutProfile } from "./CheckoutForm";
 import { useCart } from "@/components/cart/CartContext";
+import { splitVariant, unitsInLine } from "@/lib/product";
 import CheckoutForm from "./CheckoutForm";
 import OrderSummary, { MobileOrderSummary, type SummaryLine } from "./OrderSummary";
 import { cartRows } from "@/lib/cart-bundles";
@@ -101,9 +102,10 @@ export default function CheckoutClient() {
     if (!ready || lines.length === 0 || checkoutTracked.current) return;
     checkoutTracked.current = true;
     trackPixel("InitiateCheckout", {
-      content_ids: lines.map((l) => l.id),
+      // Mesmo content_id do ViewContent / AddToCart / Purchase: o handle do produto
+      content_ids: [...new Set(lines.map((l) => l.bundle?.key ?? splitVariant(l.id).baseId))],
       content_type: "product",
-      num_items: lines.reduce((n, l) => n + l.qty, 0),
+      num_items: lines.reduce((n, l) => n + l.qty * unitsInLine(l.id), 0),
       value: total,
       currency: "USD",
     });
