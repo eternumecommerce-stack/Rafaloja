@@ -61,7 +61,7 @@ const base: BaseProduct[] = [
     handle: "skyline-max-triple-waterproof",
     title: "Skyline Max Triple Waterproof",
     subtitle: "All-terrain waterproof trainer with high-rebound cushioning",
-    price: 129.9,
+    price: 109,
     compareAtPrice: 259.8,
     ratingLabel: "5,063+ Reviews",
     collection: "orthopedic",
@@ -91,7 +91,7 @@ const media: Record<string, Pick<CatalogProduct, "colors" | "sizes" | "photos" |
     sizes: sizesUpTo(13),
     photos: files(12, () => "webp"),
     // Preços dos pacotes como na Stivon (não são 2x/3x o preço)
-    bundlePrices: { duo: [229.9, 519.6], triple: [299.9, 779.4] },
+    bundlePrices: { duo: [189, 519.6], triple: [249, 779.4] },
   },
   // 6 fotos por cor (3/4, lateral, frente, trás, cima, sola), cores na ordem abaixo
   "trail-trekking-shoes": {
