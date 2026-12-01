@@ -7,7 +7,7 @@ import Media from "@/components/Media";
 import type { ProductPageData } from "@/lib/data";
 import { formatMoney, pickLabel, variantLabel, withVariant, type CartProduct, type VariantPick } from "@/lib/product";
 import { variantLabels } from "@/lib/store";
-import { trackPixel } from "@/lib/meta-pixel";
+import { trackFunnelEvent } from "@/lib/meta-pixel";
 import BundlePicker from "./BundlePicker";
 import { GALLERY_SHOW_EVENT } from "./ProductGallery";
 import ShipBadge from "./ShipBadge";
@@ -50,8 +50,11 @@ export default function ProductForm({ product, offers }: { product: Product; off
 
   // Botões de cor/tamanho de cima (galeria, foto da barra fixa e produto sem pacotes)
   const [main, setMain] = useState<VariantPick>({ color: product.colors[0], size: product.sizes[0] });
-  // Uma escolha por par do pacote: começam em "Select", como na Stivon; os botões de cima preenchem a 1ª
-  const [picks, setPicks] = useState<VariantPick[]>(() => Array.from({ length: maxUnits }, () => ({})));
+  // Uma escolha por par do pacote. A 1ª começa igual à cor/tamanho já marcados em cima (clicar num botão
+  // que já está marcado não dispara nada, então ela ficaria em "Select"); as outras começam em "Select".
+  const [picks, setPicks] = useState<VariantPick[]>(() =>
+    Array.from({ length: maxUnits }, (_, i) => (i === 0 ? { color: product.colors[0], size: product.sizes[0] } : {})),
+  );
   const setPick = (i: number, patch: VariantPick) =>
     setPicks((prev) => prev.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
 
@@ -85,7 +88,7 @@ export default function ProductForm({ product, offers }: { product: Product; off
 
   // Meta Pixel: visita à página do produto
   useEffect(() => {
-    trackPixel("ViewContent", {
+    trackFunnelEvent("ViewContent", {
       content_ids: [product.id],
       content_name: product.title,
       content_type: "product",
@@ -140,7 +143,7 @@ export default function ProductForm({ product, offers }: { product: Product; off
           compareAt: product.compareAt,
           image,
         };
-    trackPixel("AddToCart", {
+    trackFunnelEvent("AddToCart", {
       content_ids: [product.id],
       content_name: product.title,
       content_type: "product",

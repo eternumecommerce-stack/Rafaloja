@@ -14,7 +14,7 @@ import OrderSummary, { MobileOrderSummary, type SummaryLine } from "./OrderSumma
 import { cartRows } from "@/lib/cart-bundles";
 import { giftImages } from "@/lib/store";
 import { CheckoutColumns } from "./CheckoutShell";
-import { trackPixel } from "@/lib/meta-pixel";
+import { trackFunnelEvent } from "@/lib/meta-pixel";
 
 // Sem a chave pública (ainda não configurada) o Stripe não é carregado: o resto do checkout continua abrindo
 const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
@@ -101,7 +101,7 @@ export default function CheckoutClient() {
   useEffect(() => {
     if (!ready || lines.length === 0 || checkoutTracked.current) return;
     checkoutTracked.current = true;
-    trackPixel("InitiateCheckout", {
+    trackFunnelEvent("InitiateCheckout", {
       // Mesmo content_id do ViewContent / AddToCart / Purchase: o handle do produto
       content_ids: [...new Set(lines.map((l) => l.bundle?.key ?? splitVariant(l.id).baseId))],
       content_type: "product",
