@@ -6,6 +6,7 @@ import { splitVariant } from "@/lib/product";
 import { after } from "next/server";
 import { sendOrderToUtmify } from "@/lib/utmify";
 import { sendPurchaseToMeta } from "@/lib/meta-capi";
+import { sendOrderConfirmationEmail } from "@/lib/order-email";
 import { DEMO, demoCartRows } from "@/lib/demo";
 
 /** Itens do pedido com o handle do produto (content_ids do Pixel / API de Conversões) */
@@ -142,6 +143,7 @@ export async function markOrderPaid(pi: Stripe.PaymentIntent) {
   if (changed.count === 1) {
     after(() => sendOrderToUtmify(orderId, "paid"));
     after(() => sendPurchaseToMeta(orderId));
+    after(() => sendOrderConfirmationEmail(orderId));
   }
   return db.order.findUnique({ where: { id: orderId }, include: ORDER_ITEMS });
 }
