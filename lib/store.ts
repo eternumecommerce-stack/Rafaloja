@@ -33,7 +33,7 @@ export const menuLinks = [
 export const customerService = {
   hours: "Monday - Friday, 8:30 AM EST to 5:30 PM",
   address: "700 Lincoln Rd Ste A, Miami Beach, FL 33139, Estados Unidos",
-  email: "support@stivon.shop",
+  email: "support@footcarestivon.shop",
 };
 
 export const policyLinks = [
