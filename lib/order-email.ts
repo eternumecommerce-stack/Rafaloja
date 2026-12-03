@@ -17,7 +17,8 @@ const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const money = (n: number) => `$${n.toFixed(2)}`;
 
-export async function sendOrderConfirmationEmail(orderId: string) {
+/** opts.to: manda para outro endereço (teste), sem registrar no pedido */
+export async function sendOrderConfirmationEmail(orderId: string, opts: { to?: string } = {}) {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { skipped: true as const };
 
@@ -103,11 +104,11 @@ export async function sendOrderConfirmationEmail(orderId: string) {
         "content-type": "application/json",
         authorization: `Bearer ${key}`,
         // O mesmo pedido nunca gera dois emails, mesmo se o webhook e a página de obrigado chegarem juntos
-        "Idempotency-Key": `order-confirmation-${order.id}`,
+        "Idempotency-Key": opts.to ? `order-confirmation-test-${order.id}-${Date.now()}` : `order-confirmation-${order.id}`,
       },
       body: JSON.stringify({
         from: FROM,
-        to: [order.email],
+        to: [opts.to ?? order.email],
         reply_to: customerService.email,
         subject: `Order #${number} confirmed – ${brand.name}`,
         html,
@@ -120,7 +121,7 @@ export async function sendOrderConfirmationEmail(orderId: string) {
       console.error(`[order-email] pedido ${order.number}: HTTP ${res.status} ${detail}`);
       return { error: `HTTP ${res.status}`, detail };
     }
-    await db.orderEvent
+    if (!opts.to) await db.orderEvent
       .create({ data: { orderId: order.id, type: "email", message: `Email de confirmação enviado para ${order.email}`, actor: "sistema" } })
       .catch(() => {});
     return { ok: true as const };
