@@ -61,7 +61,7 @@ const base: BaseProduct[] = [
     handle: "skyline-max-triple-waterproof",
     title: "Skyline Max Triple Waterproof",
     subtitle: "All-terrain waterproof trainer with high-rebound cushioning",
-    price: 109,
+    price: 98,
     compareAtPrice: 259.8,
     ratingLabel: "5,063+ Reviews",
     collection: "orthopedic",
