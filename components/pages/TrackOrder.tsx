@@ -186,6 +186,19 @@ export default function TrackOrder() {
   }, [userId]);
   const mine = userId && myOrders?.userId === userId ? myOrders.orders : null;
 
+  // Link dos emails (/pages/track-your-order?order=0012): já abre com o número do pedido; o cliente só digita o email
+  useEffect(() => {
+    const fromLink = new URLSearchParams(window.location.search).get("order")?.replace(/[^0-9]/g, "").slice(0, 10);
+    if (!fromLink) return;
+    // Depois da 1ª pintura (o HTML do servidor vem com o campo vazio)
+    const id = requestAnimationFrame(() => {
+      setTab("order");
+      setShowLookup(true);
+      setOrderNumber(`#${fromLink.padStart(4, "0")}`);
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+
   const trackShipment = (num: string) => {
     setShowLookup(true);
     setTab("tracking");
