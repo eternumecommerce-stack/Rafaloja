@@ -58,8 +58,7 @@ export async function updateOrderStatus(orderId: string, status: OrderStatusValu
         },
       }),
     ]);
-    // UTMify: a venda sai do faturamento do anúncio
-    after(() => sendOrderToUtmify(orderId, "refunded"));
+    // Etapas do rastreio (Preparando/Enviado/Entregue) não mudam a venda na UTMify: ela continua paga
     return { ok: true };
   } catch (e) {
     return fail(e);
@@ -96,8 +95,6 @@ export async function updateTracking(orderId: string, trackingNumber: string, ca
         },
       }),
     ]);
-    // UTMify: a venda sai do faturamento do anúncio
-    after(() => sendOrderToUtmify(orderId, "refunded"));
     return { ok: true };
   } catch (e) {
     return fail(e);
