@@ -6,6 +6,7 @@ import { refundOrder, saveOrderNotes, updateOrderStatus, updateTracking } from "
 import Icon from "@/components/Icon";
 import Media from "@/components/Media";
 import { STATUS_ICON, STATUS_LABEL, TRACKER_STAGES, TRACKER_TEXT, dateTime, orderNo, usd, type OrderStatusValue } from "@/lib/admin-shared";
+import { JOURNEY_STEPS, type JourneyView } from "@/lib/order-journey";
 import { useToast } from "./Toast";
 import { Card, EmptyState, PageHeader, StatusPill, btnGhost, btnPrimary, inputCls, labelCls } from "./ui";
 
@@ -28,9 +29,87 @@ export type AdminOrder = {
   paymentIntentId: string | null;
   items: { id: string; title: string; quantity: number; unitPrice: number; image: string | null }[];
   events: { id: string; type: string; message: string; actor: string | null; createdAt: string }[];
+  /** Jornada pós-compra por email (D0 → D20) */
+  journey: JourneyView;
 };
 
 const CARRIERS = ["USPS", "UPS", "FedEx", "DHL", "Other"];
+
+const shortDate = (iso: string) =>
+  new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/** Texto do próximo email da jornada ("D4 · 10/12 12:00" ou "D7 · aguardando marcar como Enviado") */
+function nextText(j: JourneyView) {
+  if (!j.inJourney) return "Fora da jornada";
+  if (!j.next) return j.sent.length ? "Jornada concluída" : "—";
+  return `${j.next.key} · ${j.next.at ? shortDate(j.next.at) : `aguardando ${j.next.waiting}`}`;
+}
+
+/** Coluna "Emails": uma bolinha por email (cheia = enviado, contorno = próximo) + o próximo */
+function JourneyDots({ journey }: { journey: JourneyView }) {
+  const sent = new Set(journey.sent.map((s) => s.key));
+  return (
+    <div>
+      <div className="flex items-center gap-1">
+        {JOURNEY_STEPS.map((s) => {
+          const done = sent.has(s.key);
+          const isNext = journey.next?.key === s.key;
+          return (
+            <span
+              key={s.key}
+              title={`${s.key} · ${s.subject}${done ? " · enviado" : isNext ? " · próximo" : ""}`}
+              className={`size-2.5 rounded-full ${
+                done ? "bg-accent" : isNext ? "border-2 border-accent" : journey.inJourney ? "bg-white/15" : "bg-white/[0.06]"
+              }`}
+            />
+          );
+        })}
+        <span className="ml-1.5 text-[12px] font-semibold text-white/70">
+          {sent.size}/{JOURNEY_STEPS.length}
+        </span>
+      </div>
+      <p className="mt-1 whitespace-nowrap text-[11px] text-white/40">{nextText(journey)}</p>
+    </div>
+  );
+}
+
+/** Lista completa dos emails da jornada no detalhe do pedido */
+function JourneyCard({ journey }: { journey: JourneyView }) {
+  const sentAt = new Map(journey.sent.map((s) => [s.key, s.at]));
+  return (
+    <Card className="p-4">
+      <p className={labelCls}>Emails da jornada</p>
+      {!journey.inJourney && (
+        <p className="mb-3 text-[12px] text-white/45">Pedido fora da jornada automática (pago antes de 02/12 ou sem email).</p>
+      )}
+      <ol className="space-y-2 text-[13px]">
+        {JOURNEY_STEPS.map((s) => {
+          const at = sentAt.get(s.key);
+          const isNext = journey.next?.key === s.key;
+          return (
+            <li key={s.key} className="flex items-start gap-3">
+              <span className={`mt-1 size-2.5 shrink-0 rounded-full ${at ? "bg-accent" : isNext ? "border-2 border-accent" : "bg-white/15"}`} />
+              <div className="min-w-0 flex-1">
+                <p className={at || isNext ? "text-white/85" : "text-white/40"}>
+                  <span className="font-mono text-[12px]">{s.key}</span> · {s.subject}
+                </p>
+                <p className="text-[11px] text-white/35">
+                  {at
+                    ? `Enviado em ${dateTime(at)}`
+                    : isNext
+                      ? journey.next?.at
+                        ? `Próximo · previsto para ${shortDate(journey.next.at)}`
+                        : `Próximo · aguardando ${journey.next?.waiting}`
+                      : "—"}
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </Card>
+  );
+}
 
 /** Próximo passo natural do fluxo de entrega */
 const NEXT_STEP: Partial<Record<OrderStatusValue, { to: OrderStatusValue; label: string; icon: string }>> = {
@@ -239,6 +318,9 @@ function OrderDrawer({ order, onClose, stripeDashboard }: { order: AdminOrder; o
             </form>
           </Card>
 
+          {/* Jornada de emails */}
+          <JourneyCard journey={order.journey} />
+
           {/* Notas internas */}
           <Card className="p-4">
             <p className={labelCls}>Notas internas</p>
@@ -376,6 +458,7 @@ export default function OrdersManager({
                   <th className="px-5 py-3.5 font-semibold">Itens</th>
                   <th className="px-5 py-3.5 font-semibold">Data</th>
                   <th className="px-5 py-3.5 font-semibold">Status</th>
+                  <th className="px-5 py-3.5 font-semibold">Emails</th>
                   <th className="px-5 py-3.5 text-right font-semibold">Total</th>
                 </tr>
               </thead>
@@ -393,6 +476,9 @@ export default function OrdersManager({
                     <td className="whitespace-nowrap px-5 py-3.5 text-[12px] text-white/45">{dateTime(o.createdAt)}</td>
                     <td className="px-5 py-3.5">
                       <StatusPill status={o.status} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <JourneyDots journey={o.journey} />
                     </td>
                     <td className="px-5 py-3.5 text-right font-semibold">{usd(o.total)}</td>
                   </tr>
@@ -413,6 +499,9 @@ export default function OrdersManager({
                     <div className="mt-0.5 flex justify-between text-[12px] text-white/45">
                       <span className="truncate pr-3">{o.items.map((i) => `${i.quantity}× ${i.title}`).join(", ")}</span>
                       <span className="font-semibold text-white">{usd(o.total)}</span>
+                    </div>
+                    <div className="mt-2">
+                      <JourneyDots journey={o.journey} />
                     </div>
                   </button>
                 </li>

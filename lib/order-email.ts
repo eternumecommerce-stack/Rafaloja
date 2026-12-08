@@ -2,6 +2,9 @@ import "server-only";
 import { db } from "@/lib/db";
 import { brand, customerService } from "@/lib/store";
 import type { Prisma } from "@/lib/generated/prisma/client";
+import { eventType, JOURNEY_START, nextStep, type StepKey } from "@/lib/order-journey";
+
+export { JOURNEY_START, nextStep, type StepKey };
 
 /**
  * Jornada pós-compra por email (8 emails, D0 → D20), enviada pelo Resend (https://resend.com).
@@ -21,11 +24,7 @@ const ENDPOINT = "https://api.resend.com/emails";
 const FROM = process.env.ORDER_EMAIL_FROM || `${brand.name} <${customerService.email}>`;
 const TEAM = `The ${brand.name} Team`;
 
-/** Pedidos pagos antes desta data não entram na jornada (evita mandar a sequência para clientes antigos) */
-export const JOURNEY_START = new Date("2026-12-02T00:00:00Z");
-
 type Order = Prisma.OrderGetPayload<{ include: { items: true } }>;
-export type StepKey = "D0" | "D1" | "D4" | "D7" | "D9" | "D12" | "D15" | "D20";
 
 const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -176,9 +175,6 @@ const STEPS: Record<StepKey, { day: number; subject: string; heading: string; bo
   },
 };
 
-/** Chave do histórico do pedido que marca o email como enviado */
-const eventType = (step: StepKey) => `email:${step}`;
-
 async function sendStep(order: Order, step: StepKey, to?: string) {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { skipped: true as const };
@@ -233,37 +229,6 @@ export async function sendJourneyTest(orderId: string, step: StepKey, to: string
   const order = await db.order.findUnique({ where: { id: orderId }, include: { items: true } });
   if (!order) return { error: "order not found" };
   return sendStep(order, step, to);
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Qual email este pedido deve receber agora (no máximo um por rodada do cron), ou null.
- * Os emails de "preparação" (D1, D4) não saem se o pedido já foi enviado; os de "a caminho"
- * (D9, D12, D15) só depois do D7 e enquanto o pedido não foi entregue. D7 e D20 esperam o status.
- */
-export function nextStep(order: { status: string; paidAt: Date | null }, sent: Set<string>, now = new Date()): StepKey | null {
-  if (!order.paidAt) return null;
-  const day = Math.floor((now.getTime() - order.paidAt.getTime()) / DAY_MS);
-  const shipped = order.status === "SHIPPED" || order.status === "DELIVERED";
-  const delivered = order.status === "DELIVERED";
-  const done = (s: StepKey) => sent.has(eventType(s));
-
-  if (delivered && day >= 20) return done("D20") ? null : "D20";
-  if (delivered) return null; // entregue antes do D20: o D20 espera o dia 20; o resto não faz mais sentido
-
-  if (shipped) {
-    if (day < 7) return null;
-    if (!done("D7")) return "D7";
-    // Só o email "a caminho" da fase atual (sem mandar os atrasados de uma vez)
-    const transit = (["D15", "D12", "D9"] as const).find((s) => day >= STEPS[s].day);
-    return transit && !done(transit) ? transit : null;
-  }
-
-  // Ainda não enviado: só os emails de preparação, cada um na sua janela
-  if (day >= 1 && day < 4) return done("D1") ? null : "D1";
-  if (day >= 4 && day < 7) return done("D4") ? null : "D4";
-  return null;
 }
 
 /** Rodada do cron: passa pelos pedidos pagos da jornada e manda o email devido de cada um */

@@ -4,6 +4,7 @@ import OrdersManager, { type AdminOrder } from "@/components/admin/OrdersManager
 import { requireAdminPage } from "@/lib/admin";
 import { TRACKER_STAGES, type OrderStatusValue } from "@/lib/admin-shared";
 import { db } from "@/lib/db";
+import { journeyView } from "@/lib/order-journey";
 
 async function AdminOrdersPageContent({
   searchParams,
@@ -26,6 +27,7 @@ async function AdminOrdersPageContent({
     },
   });
 
+  const now = new Date();
   const orders: AdminOrder[] = rows.map((o) => {
     const addr = (o.shippingAddress ?? null) as Record<string, string | null> | null;
     return {
@@ -56,6 +58,7 @@ async function AdminOrdersPageContent({
       paymentIntentId: o.stripePaymentIntentId,
       items: o.items.map((i) => ({ id: i.id, title: i.title, quantity: i.quantity, unitPrice: i.unitPrice.toNumber(), image: i.image })),
       events: o.events.map((e) => ({ id: e.id, type: e.type, message: e.message, actor: e.actor, createdAt: e.createdAt.toISOString() })),
+      journey: journeyView(o, now),
     };
   });
 
