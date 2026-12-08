@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { setMessageStatus } from "@/app/admin/actions";
 import Icon from "@/components/Icon";
 import { dateShort, dateTime } from "@/lib/admin-shared";
+import JourneyList, { type JourneyOrder } from "./JourneyList";
 import { useToast } from "./Toast";
 import { Card, EmptyState, PageHeader, btnGhost } from "./ui";
 
@@ -31,11 +32,19 @@ function downloadCsv(rows: Subscriber[]) {
   URL.revokeObjectURL(url);
 }
 
-export default function MessagesManager({ messages, subscribers }: { messages: Message[]; subscribers: Subscriber[] }) {
+export default function MessagesManager({
+  messages,
+  subscribers,
+  journey,
+}: {
+  messages: Message[];
+  subscribers: Subscriber[];
+  journey: JourneyOrder[];
+}) {
   const router = useRouter();
   const toast = useToast();
   const [pending, start] = useTransition();
-  const [tab, setTab] = useState<"messages" | "newsletter">("messages");
+  const [tab, setTab] = useState<"messages" | "journey" | "newsletter">("messages");
   const [filter, setFilter] = useState<MsgStatus | "ALL">("NEW");
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -56,7 +65,7 @@ export default function MessagesManager({ messages, subscribers }: { messages: M
     <>
       <PageHeader title="Mensagens" subtitle={`${counts.NEW ?? 0} novas · ${subscribers.length} inscritos na newsletter`} />
       <div role="tablist" className="mb-5 flex gap-2">
-        {(["messages", "newsletter"] as const).map((t) => (
+        {(["messages", "journey", "newsletter"] as const).map((t) => (
           <button
             key={t}
             role="tab"
@@ -64,7 +73,11 @@ export default function MessagesManager({ messages, subscribers }: { messages: M
             onClick={() => setTab(t)}
             className={`rounded-full px-4 py-2 text-[12px] font-semibold ${tab === t ? "bg-accent text-white" : "bg-white/5 text-white/50 hover:text-white"}`}
           >
-            {t === "messages" ? `Contato (${messages.length})` : `Newsletter (${subscribers.length})`}
+            {t === "messages"
+              ? `Contato (${messages.length})`
+              : t === "journey"
+                ? `Jornada de emails (${journey.length})`
+                : `Newsletter (${subscribers.length})`}
           </button>
         ))}
       </div>
@@ -143,6 +156,8 @@ export default function MessagesManager({ messages, subscribers }: { messages: M
             )}
           </Card>
         </>
+      ) : tab === "journey" ? (
+        <JourneyList orders={journey} />
       ) : (
         <Card className="overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-5 py-4">

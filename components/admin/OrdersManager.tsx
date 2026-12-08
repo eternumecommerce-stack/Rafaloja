@@ -6,7 +6,8 @@ import { refundOrder, saveOrderNotes, updateOrderStatus, updateTracking } from "
 import Icon from "@/components/Icon";
 import Media from "@/components/Media";
 import { STATUS_ICON, STATUS_LABEL, TRACKER_STAGES, TRACKER_TEXT, dateTime, orderNo, usd, type OrderStatusValue } from "@/lib/admin-shared";
-import { JOURNEY_STEPS, type JourneyView } from "@/lib/order-journey";
+import type { JourneyView } from "@/lib/order-journey";
+import { JourneyCard, JourneyDots } from "./journey";
 import { useToast } from "./Toast";
 import { Card, EmptyState, PageHeader, StatusPill, btnGhost, btnPrimary, inputCls, labelCls } from "./ui";
 
@@ -35,96 +36,6 @@ export type AdminOrder = {
 
 const CARRIERS = ["USPS", "UPS", "FedEx", "DHL", "Other"];
 
-const shortDate = (iso: string) =>
-  new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-
-/** Última mensagem enviada da jornada (o filtro usa a chave; "none" = nenhuma ainda, "out" = fora da jornada) */
-function lastKey(j: JourneyView) {
-  if (!j.inJourney && j.sent.length === 0) return "out";
-  const last = JOURNEY_STEPS.filter((s) => j.sent.some((x) => x.key === s.key)).pop();
-  return last?.key ?? "none";
-}
-const ordinal = (i: number) => `${i + 1}ª mensagem`;
-const WAIT_SHIP = "marcar como Enviado";
-
-/** Texto do próximo email da jornada ("D4 · 10/12 12:00" ou "D7 · aguardando marcar como Enviado") */
-function nextText(j: JourneyView) {
-  if (!j.inJourney) return "Fora da jornada";
-  if (!j.next) return j.sent.length ? "Jornada concluída" : "—";
-  return `${j.next.key} · ${j.next.at ? shortDate(j.next.at) : `aguardando ${j.next.waiting}`}`;
-}
-
-/** Coluna "Emails": uma bolinha por email (cheia = enviado, contorno = próximo) + o próximo */
-function JourneyDots({ journey }: { journey: JourneyView }) {
-  const sent = new Set(journey.sent.map((s) => s.key));
-  const lastIndex = JOURNEY_STEPS.findIndex((s) => s.key === lastKey(journey));
-  return (
-    <div>
-      <div className="flex items-center gap-1">
-        {JOURNEY_STEPS.map((s) => {
-          const done = sent.has(s.key);
-          const isNext = journey.next?.key === s.key;
-          return (
-            <span
-              key={s.key}
-              title={`${s.key} · ${s.subject}${done ? " · enviado" : isNext ? " · próximo" : ""}`}
-              className={`size-2.5 rounded-full ${
-                done ? "bg-accent" : isNext ? "border-2 border-accent" : journey.inJourney ? "bg-white/15" : "bg-white/[0.06]"
-              }`}
-            />
-          );
-        })}
-        <span className="ml-1.5 text-[12px] font-semibold text-white/70">
-          {sent.size}/{JOURNEY_STEPS.length}
-        </span>
-      </div>
-      {lastIndex >= 0 && (
-        <p className="mt-1 whitespace-nowrap text-[12px] text-white/75">
-          {ordinal(lastIndex)} · {JOURNEY_STEPS[lastIndex].key}
-        </p>
-      )}
-      <p className="whitespace-nowrap text-[11px] text-white/40">Próximo: {nextText(journey)}</p>
-    </div>
-  );
-}
-
-/** Lista completa dos emails da jornada no detalhe do pedido */
-function JourneyCard({ journey }: { journey: JourneyView }) {
-  const sentAt = new Map(journey.sent.map((s) => [s.key, s.at]));
-  return (
-    <Card className="p-4">
-      <p className={labelCls}>Emails da jornada</p>
-      {!journey.inJourney && (
-        <p className="mb-3 text-[12px] text-white/45">Pedido fora da jornada automática (pago antes de 02/12 ou sem email).</p>
-      )}
-      <ol className="space-y-2 text-[13px]">
-        {JOURNEY_STEPS.map((s) => {
-          const at = sentAt.get(s.key);
-          const isNext = journey.next?.key === s.key;
-          return (
-            <li key={s.key} className="flex items-start gap-3">
-              <span className={`mt-1 size-2.5 shrink-0 rounded-full ${at ? "bg-accent" : isNext ? "border-2 border-accent" : "bg-white/15"}`} />
-              <div className="min-w-0 flex-1">
-                <p className={at || isNext ? "text-white/85" : "text-white/40"}>
-                  <span className="font-mono text-[12px]">{s.key}</span> · {s.subject}
-                </p>
-                <p className="text-[11px] text-white/35">
-                  {at
-                    ? `Enviado em ${dateTime(at)}`
-                    : isNext
-                      ? journey.next?.at
-                        ? `Próximo · previsto para ${shortDate(journey.next.at)}`
-                        : `Próximo · aguardando ${journey.next?.waiting}`
-                      : "—"}
-                </p>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    </Card>
-  );
-}
 
 /** Próximo passo natural do fluxo de entrega */
 const NEXT_STEP: Partial<Record<OrderStatusValue, { to: OrderStatusValue; label: string; icon: string }>> = {
@@ -411,7 +322,6 @@ export default function OrdersManager({
 }) {
   const [filter, setFilter] = useState(initialStatus);
   const [search, setSearch] = useState("");
-  const [emailFilter, setEmailFilter] = useState("ALL");
   const [openId, setOpenId] = useState<string | null>(initialOpen);
 
   const counts = useMemo(() => {
@@ -423,25 +333,11 @@ export default function OrdersManager({
   const q = search.trim().toLowerCase().replace(/^#/, "");
   const filtered = orders.filter((o) => {
     if (filter !== "ALL" && o.status !== filter) return false;
-    if (emailFilter === "WAIT_SHIP") {
-      if (o.journey.next?.waiting !== WAIT_SHIP) return false;
-    } else if (emailFilter !== "ALL" && lastKey(o.journey) !== emailFilter) return false;
     if (!q) return true;
     return [String(o.number), String(o.number).padStart(4, "0"), o.name, o.email, o.phone, o.trackingNumber]
       .filter(Boolean)
       .some((v) => v!.toLowerCase().includes(q));
   });
-
-  // Quantos pedidos em cada mensagem da jornada (pela última enviada)
-  const emailCounts = useMemo(() => {
-    const c: Record<string, number> = { WAIT_SHIP: 0 };
-    for (const o of orders) {
-      const k = lastKey(o.journey);
-      c[k] = (c[k] ?? 0) + 1;
-      if (o.journey.next?.waiting === WAIT_SHIP) c.WAIT_SHIP++;
-    }
-    return c;
-  }, [orders]);
 
   const open = orders.find((o) => o.id === openId) ?? null;
   const toShip = (counts.PAID ?? 0) + (counts.FULFILLED ?? 0);
@@ -474,30 +370,6 @@ export default function OrdersManager({
             className={`${inputCls} py-3 pl-11`}
           />
         </div>
-        {/* Filtro pela mensagem da jornada (última enviada) */}
-        <label className="relative md:w-96">
-          <span className="sr-only">Filtrar pela mensagem da jornada</span>
-          <Icon name="mail" size={20} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/30" />
-          <select value={emailFilter} onChange={(e) => setEmailFilter(e.target.value)} className={`${inputCls} py-3 pl-11`}>
-            <option value="ALL" className="bg-[#16141b]">
-              Todas as mensagens
-            </option>
-            {JOURNEY_STEPS.map((s, i) => (
-              <option key={s.key} value={s.key} className="bg-[#16141b]">
-                {ordinal(i)} · {s.key} {s.subject} ({emailCounts[s.key] ?? 0})
-              </option>
-            ))}
-            <option value="WAIT_SHIP" className="bg-[#16141b]">
-              Aguardando marcar Enviado ({emailCounts.WAIT_SHIP})
-            </option>
-            <option value="none" className="bg-[#16141b]">
-              Nenhuma mensagem ainda ({emailCounts.none ?? 0})
-            </option>
-            <option value="out" className="bg-[#16141b]">
-              Fora da jornada ({emailCounts.out ?? 0})
-            </option>
-          </select>
-        </label>
       </div>
 
       <Card className="overflow-hidden">
