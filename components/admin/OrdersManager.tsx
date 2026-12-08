@@ -38,6 +38,15 @@ const CARRIERS = ["USPS", "UPS", "FedEx", "DHL", "Other"];
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
+/** Última mensagem enviada da jornada (o filtro usa a chave; "none" = nenhuma ainda, "out" = fora da jornada) */
+function lastKey(j: JourneyView) {
+  if (!j.inJourney && j.sent.length === 0) return "out";
+  const last = JOURNEY_STEPS.filter((s) => j.sent.some((x) => x.key === s.key)).pop();
+  return last?.key ?? "none";
+}
+const ordinal = (i: number) => `${i + 1}ª mensagem`;
+const WAIT_SHIP = "marcar como Enviado";
+
 /** Texto do próximo email da jornada ("D4 · 10/12 12:00" ou "D7 · aguardando marcar como Enviado") */
 function nextText(j: JourneyView) {
   if (!j.inJourney) return "Fora da jornada";
@@ -48,6 +57,7 @@ function nextText(j: JourneyView) {
 /** Coluna "Emails": uma bolinha por email (cheia = enviado, contorno = próximo) + o próximo */
 function JourneyDots({ journey }: { journey: JourneyView }) {
   const sent = new Set(journey.sent.map((s) => s.key));
+  const lastIndex = JOURNEY_STEPS.findIndex((s) => s.key === lastKey(journey));
   return (
     <div>
       <div className="flex items-center gap-1">
@@ -68,7 +78,12 @@ function JourneyDots({ journey }: { journey: JourneyView }) {
           {sent.size}/{JOURNEY_STEPS.length}
         </span>
       </div>
-      <p className="mt-1 whitespace-nowrap text-[11px] text-white/40">{nextText(journey)}</p>
+      {lastIndex >= 0 && (
+        <p className="mt-1 whitespace-nowrap text-[12px] text-white/75">
+          {ordinal(lastIndex)} · {JOURNEY_STEPS[lastIndex].key}
+        </p>
+      )}
+      <p className="whitespace-nowrap text-[11px] text-white/40">Próximo: {nextText(journey)}</p>
     </div>
   );
 }
@@ -396,6 +411,7 @@ export default function OrdersManager({
 }) {
   const [filter, setFilter] = useState(initialStatus);
   const [search, setSearch] = useState("");
+  const [emailFilter, setEmailFilter] = useState("ALL");
   const [openId, setOpenId] = useState<string | null>(initialOpen);
 
   const counts = useMemo(() => {
@@ -407,11 +423,25 @@ export default function OrdersManager({
   const q = search.trim().toLowerCase().replace(/^#/, "");
   const filtered = orders.filter((o) => {
     if (filter !== "ALL" && o.status !== filter) return false;
+    if (emailFilter === "WAIT_SHIP") {
+      if (o.journey.next?.waiting !== WAIT_SHIP) return false;
+    } else if (emailFilter !== "ALL" && lastKey(o.journey) !== emailFilter) return false;
     if (!q) return true;
     return [String(o.number), String(o.number).padStart(4, "0"), o.name, o.email, o.phone, o.trackingNumber]
       .filter(Boolean)
       .some((v) => v!.toLowerCase().includes(q));
   });
+
+  // Quantos pedidos em cada mensagem da jornada (pela última enviada)
+  const emailCounts = useMemo(() => {
+    const c: Record<string, number> = { WAIT_SHIP: 0 };
+    for (const o of orders) {
+      const k = lastKey(o.journey);
+      c[k] = (c[k] ?? 0) + 1;
+      if (o.journey.next?.waiting === WAIT_SHIP) c.WAIT_SHIP++;
+    }
+    return c;
+  }, [orders]);
 
   const open = orders.find((o) => o.id === openId) ?? null;
   const toShip = (counts.PAID ?? 0) + (counts.FULFILLED ?? 0);
@@ -434,14 +464,40 @@ export default function OrdersManager({
         ))}
       </div>
 
-      <div className="relative mb-5">
-        <Icon name="search" size={20} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/30" />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar por nº do pedido, nome, email, telefone ou rastreio"
-          className={`${inputCls} py-3 pl-11`}
-        />
+      <div className="mb-5 flex flex-col gap-3 md:flex-row">
+        <div className="relative flex-1">
+          <Icon name="search" size={20} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/30" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por nº do pedido, nome, email, telefone ou rastreio"
+            className={`${inputCls} py-3 pl-11`}
+          />
+        </div>
+        {/* Filtro pela mensagem da jornada (última enviada) */}
+        <label className="relative md:w-96">
+          <span className="sr-only">Filtrar pela mensagem da jornada</span>
+          <Icon name="mail" size={20} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/30" />
+          <select value={emailFilter} onChange={(e) => setEmailFilter(e.target.value)} className={`${inputCls} py-3 pl-11`}>
+            <option value="ALL" className="bg-[#16141b]">
+              Todas as mensagens
+            </option>
+            {JOURNEY_STEPS.map((s, i) => (
+              <option key={s.key} value={s.key} className="bg-[#16141b]">
+                {ordinal(i)} · {s.key} {s.subject} ({emailCounts[s.key] ?? 0})
+              </option>
+            ))}
+            <option value="WAIT_SHIP" className="bg-[#16141b]">
+              Aguardando marcar Enviado ({emailCounts.WAIT_SHIP})
+            </option>
+            <option value="none" className="bg-[#16141b]">
+              Nenhuma mensagem ainda ({emailCounts.none ?? 0})
+            </option>
+            <option value="out" className="bg-[#16141b]">
+              Fora da jornada ({emailCounts.out ?? 0})
+            </option>
+          </select>
+        </label>
       </div>
 
       <Card className="overflow-hidden">
