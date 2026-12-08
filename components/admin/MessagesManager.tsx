@@ -45,7 +45,8 @@ export default function MessagesManager({
   const toast = useToast();
   const [pending, start] = useTransition();
   const [tab, setTab] = useState<"messages" | "journey" | "newsletter">("messages");
-  const [filter, setFilter] = useState<MsgStatus | "ALL">("NEW");
+  // Só dois filtros: mensagens de clientes ainda sem resposta (novas + lidas) e respondidas
+  const [filter, setFilter] = useState<"OPEN" | "ANSWERED">("OPEN");
   const [openId, setOpenId] = useState<string | null>(null);
 
   const setStatus = (id: string, status: MsgStatus, msg: string) =>
@@ -59,7 +60,8 @@ export default function MessagesManager({
     });
 
   const counts = messages.reduce<Record<string, number>>((acc, m) => ((acc[m.status] = (acc[m.status] ?? 0) + 1), acc), {});
-  const list = messages.filter((m) => filter === "ALL" || m.status === filter);
+  const answered = counts.ANSWERED ?? 0;
+  const list = messages.filter((m) => (filter === "ANSWERED" ? m.status === "ANSWERED" : m.status !== "ANSWERED"));
 
   return (
     <>
@@ -85,7 +87,7 @@ export default function MessagesManager({
       {tab === "messages" ? (
         <>
           <div className="mb-4 flex gap-2 overflow-x-auto">
-            {(["NEW", "READ", "ANSWERED", "ALL"] as const).map((s) => (
+            {(["OPEN", "ANSWERED"] as const).map((s) => (
               <button
                 key={s}
                 onClick={() => setFilter(s)}
@@ -93,7 +95,7 @@ export default function MessagesManager({
                   filter === s ? "border-white bg-white text-black" : "border-white/5 bg-white/5 text-white/50 hover:text-white"
                 }`}
               >
-                {s === "ALL" ? `Todas (${messages.length})` : `${LABEL[s]}s (${counts[s] ?? 0})`}
+                {s === "OPEN" ? `Mensagens de clientes (${messages.length - answered})` : `Respondidas (${answered})`}
               </button>
             ))}
           </div>
@@ -141,9 +143,9 @@ export default function MessagesManager({
                                 <Icon name="done_all" size={18} /> Marcar respondida
                               </button>
                             )}
-                            {m.status !== "NEW" && (
-                              <button disabled={pending} onClick={() => setStatus(m.id, "NEW", "Marcada como nova")} className={btnGhost}>
-                                <Icon name="mark_email_unread" size={18} /> Marcar como nova
+                            {m.status === "ANSWERED" && (
+                              <button disabled={pending} onClick={() => setStatus(m.id, "READ", "Voltou para Mensagens de clientes")} className={btnGhost}>
+                                <Icon name="undo" size={18} /> Marcar como não respondida
                               </button>
                             )}
                           </div>
