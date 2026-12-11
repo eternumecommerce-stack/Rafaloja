@@ -8,6 +8,7 @@ import Media from "@/components/Media";
 import { STATUS_ICON, STATUS_LABEL, TRACKER_STAGES, TRACKER_TEXT, dateTime, orderNo, usd, type OrderStatusValue } from "@/lib/admin-shared";
 import type { JourneyView } from "@/lib/order-journey";
 import { JourneyCard, JourneyDots } from "./journey";
+import { downloadOrdersSheet, localDay } from "./ordersSheet";
 import { useToast } from "./Toast";
 import { Card, EmptyState, PageHeader, StatusPill, btnGhost, btnPrimary, inputCls, labelCls } from "./ui";
 
@@ -323,6 +324,22 @@ export default function OrdersManager({
   const [filter, setFilter] = useState(initialStatus);
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<string | null>(initialOpen);
+  // Período (datas locais "aaaa-mm-dd", inclusivas); vazio = sem limite
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  const setPreset = (preset: "today" | "7d" | "30d" | "month" | "lastMonth" | "all") => {
+    const now = new Date();
+    const day = (d: Date) => localDay(d);
+    const back = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
+    if (preset === "all") return (setFrom(""), setTo(""));
+    if (preset === "today") return (setFrom(day(now)), setTo(day(now)));
+    if (preset === "7d") return (setFrom(day(back(6))), setTo(day(now)));
+    if (preset === "30d") return (setFrom(day(back(29))), setTo(day(now)));
+    if (preset === "month") return (setFrom(day(new Date(now.getFullYear(), now.getMonth(), 1))), setTo(day(now)));
+    setFrom(day(new Date(now.getFullYear(), now.getMonth() - 1, 1)));
+    setTo(day(new Date(now.getFullYear(), now.getMonth(), 0)));
+  };
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -333,6 +350,9 @@ export default function OrdersManager({
   const q = search.trim().toLowerCase().replace(/^#/, "");
   const filtered = orders.filter((o) => {
     if (filter !== "ALL" && o.status !== filter) return false;
+    const day = localDay(new Date(o.createdAt));
+    if (from && day < from) return false;
+    if (to && day > to) return false;
     if (!q) return true;
     return [String(o.number), String(o.number).padStart(4, "0"), o.name, o.email, o.phone, o.trackingNumber]
       .filter(Boolean)
@@ -341,10 +361,19 @@ export default function OrdersManager({
 
   const open = orders.find((o) => o.id === openId) ?? null;
   const toShip = (counts.PAID ?? 0) + (counts.FULFILLED ?? 0);
+  const filteredTotal = filtered.reduce((n, o) => n + o.total, 0);
 
   return (
     <>
-      <PageHeader title="Pedidos" subtitle={`${orders.length} pedidos · ${toShip} aguardando envio`} />
+      <PageHeader
+        title="Pedidos"
+        subtitle={`${orders.length} pedidos · ${toShip} aguardando envio`}
+        actions={
+          <button disabled={filtered.length === 0} onClick={() => downloadOrdersSheet(filtered, from, to)} className={btnGhost}>
+            <Icon name="download" size={18} /> Baixar planilha ({filtered.length})
+          </button>
+        }
+      />
 
       <div className="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0">
         {["ALL", ...TRACKER_STAGES].map((s) => (
@@ -371,6 +400,45 @@ export default function OrdersManager({
           />
         </div>
       </div>
+
+      {/* Calendário: filtra a lista e a planilha pela data do pedido */}
+      <Card className="mb-5 p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+          <div className="grid grid-cols-2 gap-3 lg:w-80">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">De</span>
+              <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={`${inputCls} [color-scheme:dark]`} />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.12em] text-white/40">Até</span>
+              <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={`${inputCls} [color-scheme:dark]`} />
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["today", "Hoje"],
+                ["7d", "Últimos 7 dias"],
+                ["30d", "Últimos 30 dias"],
+                ["month", "Este mês"],
+                ["lastMonth", "Mês passado"],
+                ["all", "Tudo"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setPreset(key)}
+                className="whitespace-nowrap rounded-full border border-white/5 bg-white/5 px-3.5 py-1.5 text-[12px] font-semibold text-white/60 hover:text-white"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[13px] text-white/50 lg:ml-auto lg:text-right">
+            {filtered.length} {filtered.length === 1 ? "pedido" : "pedidos"} · <span className="font-semibold text-white">{usd(filteredTotal)}</span>
+          </p>
+        </div>
+      </Card>
 
       <Card className="overflow-hidden">
         {filtered.length === 0 ? (
