@@ -49,6 +49,42 @@ const trackingBox = (o: Order) => `
 </table>
 ${button(trackUrl(o), "Track your order")}`;
 
+/** Página de rastreio da transportadora, já com o código (Other = 17track, que rastreia qualquer uma) */
+function carrierLink(carrier: string | null, code: string) {
+  const c = encodeURIComponent(code);
+  switch ((carrier ?? "").toUpperCase()) {
+    case "USPS":
+      return { name: "USPS", url: `https://tools.usps.com/go/TrackConfirmAction?tLabels=${c}` };
+    case "UPS":
+      return { name: "UPS", url: `https://www.ups.com/track?tracknum=${c}` };
+    case "FEDEX":
+      return { name: "FedEx", url: `https://www.fedex.com/fedextrack/?trknbr=${c}` };
+    case "DHL":
+      return { name: "DHL", url: `https://www.dhl.com/us-en/home/tracking/tracking-express.html?tracking-id=${c}` };
+    default:
+      return { name: carrier && carrier.toLowerCase() !== "other" ? carrier : "", url: `https://t.17track.net/en#nums=${c}` };
+  }
+}
+
+/**
+ * Bloco extra só para pedidos com código da transportadora preenchido no painel:
+ * o cliente também pode rastrear direto na transportadora. Sem código, não aparece nada.
+ */
+function carrierBox(o: Order) {
+  const code = o.trackingNumber?.trim();
+  if (!code) return "";
+  const { name, url } = carrierLink(o.trackingCarrier, code);
+  return `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 4px;border:1px solid #e3e8ef;border-radius:6px">
+<tr><td style="padding:16px 18px;font-size:14px;line-height:1.6">
+  <div style="font-weight:700">You can also track your package directly with the carrier.</div>
+  ${name ? `<div style="color:#444;margin-top:6px">Carrier: <strong>${esc(name)}</strong></div>` : ""}
+  <div style="color:#444">Tracking number: <strong style="letter-spacing:0.5px">${esc(code)}</strong></div>
+</td></tr>
+</table>
+${button(url, name ? `Track on ${name}` : "Track with the carrier")}`;
+}
+
 function summary(o: Order) {
   const rows = o.items
     .map((i) => {
@@ -131,6 +167,7 @@ const STEPS: Record<StepKey, { day: number; subject: string; heading: string; bo
       hello(o) +
       p("Good news: your order has been shipped.") +
       trackingBox(o) +
+      carrierBox(o) +
       p("Tracking updates may take a few days to appear."),
   },
   D9: {
@@ -141,7 +178,8 @@ const STEPS: Record<StepKey, { day: number; subject: string; heading: string; bo
       hello(o) +
       p("Your order is on its way and is now in transit.") +
       p("Tracking updates may take a few days to reflect new movements.") +
-      button(trackUrl(o), "Track your order"),
+      button(trackUrl(o), "Track your order") +
+      carrierBox(o),
   },
   D12: {
     day: 12,
@@ -152,7 +190,8 @@ const STEPS: Record<StepKey, { day: number; subject: string; heading: string; bo
       p("Your order is currently progressing through the logistics network.") +
       p("At this stage, it may go through intermediate processing before final delivery, and tracking updates may take a few days to reflect this stage.") +
       p("Most orders are delivered within the expected timeframe. If you need any assistance, our support team is here to help.") +
-      button(trackUrl(o), "Track your order"),
+      button(trackUrl(o), "Track your order") +
+      carrierBox(o),
   },
   D15: {
     day: 15,
@@ -162,7 +201,8 @@ const STEPS: Record<StepKey, { day: number; subject: string; heading: string; bo
       hello(o) +
       p("Your order is in the final stage of delivery.") +
       p("Local carrier handling may vary depending on your area. Please keep an eye on your tracking for the final updates.") +
-      button(trackUrl(o), "Track your order"),
+      button(trackUrl(o), "Track your order") +
+      carrierBox(o),
   },
   D20: {
     day: 20,
@@ -224,11 +264,19 @@ export async function sendOrderConfirmationEmail(orderId: string, opts: { to?: s
   }
 }
 
-/** Para testes: manda um email da jornada de um pedido para outro endereço */
-export async function sendJourneyTest(orderId: string, step: StepKey, to: string) {
+/**
+ * Para testes: manda um email da jornada de um pedido para outro endereço. `preview` muda dados só
+ * na memória (ex.: um código de rastreio de exemplo); nada é gravado no pedido nem no histórico.
+ */
+export async function sendJourneyTest(
+  orderId: string,
+  step: StepKey,
+  to: string,
+  preview: Partial<Pick<Order, "trackingNumber" | "trackingCarrier">> = {},
+) {
   const order = await db.order.findUnique({ where: { id: orderId }, include: { items: true } });
   if (!order) return { error: "order not found" };
-  return sendStep(order, step, to);
+  return sendStep({ ...order, ...preview }, step, to);
 }
 
 /** Rodada do cron: passa pelos pedidos pagos da jornada e manda o email devido de cada um */
